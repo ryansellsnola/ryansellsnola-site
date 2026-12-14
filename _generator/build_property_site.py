@@ -76,6 +76,47 @@ def gallery_html(photo_files: list) -> str:
     return f'<div class="gallery-grid">{items}</div>'
 
 
+def staging_html(cfg: dict, photos_dir: Path) -> str:
+    """Optional "See the Potential" section: each AI-rendered (virtually staged) photo shown
+    next to the untouched original, both clearly labeled. Config key `staging` holds
+    `source_dir` and `pairs` ([{original, rendering, caption}]). Omit the key to skip the
+    section. The renderings never go in the main gallery, so a buyer can't mistake one for
+    a real photo of the house."""
+    st = cfg.get("staging")
+    if not st:
+        return ""
+    src = Path(st["source_dir"])
+    photos_dir.mkdir(parents=True, exist_ok=True)
+    cards = []
+    for i, pair in enumerate(st["pairs"], 1):
+        names = {}
+        for role in ("original", "rendering"):
+            im = Image.open(src / pair[role]).convert("RGB")
+            im.thumbnail((1600, 1600), Image.LANCZOS)
+            names[role] = f"staging-{i}-{'before' if role == 'original' else 'after'}.jpg"
+            im.save(photos_dir / names[role], "JPEG", quality=82, optimize=True)
+        cap = pair["caption"]
+        cards.append(f'''
+    <figure class="staging-pair">
+      <div class="staging-imgs">
+        <div class="staging-img"><img src="photos/{names["original"]}" alt="{cap}, original photo" loading="lazy"><span class="staging-tag">Original photo</span></div>
+        <div class="staging-img"><img src="photos/{names["rendering"]}" alt="{cap}, AI virtual staging" loading="lazy"><span class="staging-tag staging-tag-ai">Virtually staged</span></div>
+      </div>
+      <figcaption>{cap}</figcaption>
+    </figure>''')
+    note = st.get("note", "Virtually staged images are AI renderings for illustration only. "
+                  "Furniture, decor, plants, landscaping and lighting shown in them are not included with the property.")
+    return f'''
+<section class="staging">
+  <div class="staging-inner">
+    <h2>{st.get("heading", "See the Potential")}</h2>
+    <p class="staging-intro">{st.get("intro", "Each real photo is shown next to an AI-rendered version of the same room, furnished to show one way it could live.")}</p>
+    {"".join(cards)}
+    <p class="staging-note">{note}</p>
+  </div>
+</section>'''
+
+
 def build_site(cfg: dict):
     slug = cfg["slug"]
     out_dir = REPO_ROOT / slug
@@ -83,6 +124,7 @@ def build_site(cfg: dict):
 
     photo_files = resize_for_web(cfg["photos_source_dir"], str(photos_dir), cfg["photo_order"])
     hero_photo = photo_files[cfg.get("hero_photo_index", 0)]
+    staging_block = staging_html(cfg, photos_dir)
 
     monthly = None
     if cfg.get("financing"):
@@ -120,6 +162,7 @@ def build_site(cfg: dict):
         description_html="".join(f"<p>{p}</p>" for p in cfg["description_paragraphs"]),
         highlights_html=highlights_html,
         gallery_html=gallery_html(photo_files),
+        staging_block=staging_block,
         monthly_block=monthly_block,
         headshot_path=cfg.get("headshot_web_path", "/assets/ryan-headshot.png"),
         bio=AGENT_BIO,
@@ -256,6 +299,22 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     .gallery-item {{ aspect-ratio: 4/3; overflow: hidden; border-radius: 6px; }}
     .gallery-item img {{ width: 100%; height: 100%; object-fit: cover; display: block; }}
 
+    .staging {{ padding: 56px 24px; background: var(--white); border-top: 1px solid #EEEEEE; }}
+    .staging-inner {{ max-width: 1100px; margin: 0 auto; }}
+    .staging h2 {{ font-size: 24px; font-weight: 800; margin-bottom: 8px; text-align: center; }}
+    .staging-intro {{ font-size: 15px; color: var(--muted); text-align: center; max-width: 620px; margin: 0 auto 32px; line-height: 1.6; }}
+    .staging-pair {{ margin: 0 0 32px; }}
+    .staging-imgs {{ display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }}
+    .staging-img {{ position: relative; aspect-ratio: 4/3; overflow: hidden; border-radius: 6px; }}
+    .staging-img img {{ width: 100%; height: 100%; object-fit: cover; display: block; }}
+    .staging-tag {{
+      position: absolute; left: 10px; top: 10px; background: rgba(13,13,13,0.78); color: var(--white);
+      font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; padding: 5px 9px; border-radius: 4px;
+    }}
+    .staging-tag-ai {{ background: var(--green); }}
+    .staging-pair figcaption {{ font-size: 14px; font-weight: 600; color: var(--text); margin-top: 10px; text-align: center; }}
+    .staging-note {{ font-size: 12px; color: #999; text-align: center; max-width: 620px; margin: 8px auto 0; line-height: 1.6; }}
+
     .description {{ padding: 56px 24px; background: var(--lgray); }}
     .description-inner {{ max-width: 700px; margin: 0 auto; }}
     .description h2 {{ font-size: 24px; font-weight: 800; margin-bottom: 18px; }}
@@ -294,6 +353,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       .stat {{ padding: 10px 4px; }}
       .stat-num {{ font-size: 17px; }}
       .gallery-grid {{ grid-template-columns: repeat(2, 1fr); }}
+      .staging-imgs {{ grid-template-columns: 1fr; }}
       .about-inner {{ grid-template-columns: 1fr; text-align: center; }}
       .about-photo {{ max-width: 120px; margin: 0 auto; }}
     }}
@@ -334,6 +394,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <section class="gallery">
   {gallery_html}
 </section>
+{staging_block}
 
 <section class="description">
   <div class="description-inner">
